@@ -27,6 +27,8 @@ Dictation test.
 Optional integration checks skip unless explicitly configured:
 
 - `BELL_DESK_TEST_PUBLIC_HELPER`: an absolute public `letterbox` executable for setup/send tests.
+- `BELL_DESK_TEST_REX_REPO`: an absolute local Rex edition checkout. The test archives its
+  `origin/main`, uses a scratch HOME and fake Rex executable, and never connects to a Rex server.
 - `BELL_DESK_TEST_CMUX_REPO`, `BELL_DESK_TEST_TMUX_REPO`, `BELL_DESK_TEST_ZELLIJ_REPO`, and
   `BELL_DESK_TEST_HERDR_REPO`: absolute local edition checkouts, all four required. Tests archive
   their existing `origin/main` refs into scratch directories; they neither fetch nor modify the

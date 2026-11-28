@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from bell_desk import service  # noqa: E402
+from bell_desk import letterbox, service  # noqa: E402
 from bell_desk.desk import DeskBridge, DeskMail, letter_time, parse_team  # noqa: E402
 from bell_desk import cli  # noqa: E402
 from bell_desk.letterbox import doorbell, find_root, pointer_path, roster  # noqa: E402
@@ -36,6 +36,50 @@ TEAM_TEXT = """── team health (read-only; queue counts exclude retained ack/
    carol: queue[unacked=0 accepted=0] oldest=none owner=carol status=idle:0d ring=unknown pin=live acr=1d
    erin: queue[unacked=3 accepted=3 info=12] oldest=42d/ack owner=erin status=in_progress:0d ring=unknown pin=live acr=1d
 """
+
+
+class HelperVersionTests(unittest.TestCase):
+    def test_version_formats_and_failures(self):
+        versions = {
+            "letterbox 1\n": (1,), "letterbox 2\n": (2,),
+            "letterbox 0\n": (0,), "letterbox 0.4.9\n": (0, 4, 9),
+            "letterbox 0.5.0\n": (0, 5, 0), "letterbox 0.7.1\n": (0, 7, 1),
+            "letterbox 1.2\n": None, "letterbox 1.2.3.4\n": None,
+            "other 1\n": None, "letterbox 1-rc1\n": None,
+            "letterbox 1\nextra\n": None, "": None,
+        }
+        for output, expected in versions.items():
+            with self.subTest(output=output):
+                with patch("bell_desk.letterbox.subprocess.run", return_value=subprocess.CompletedProcess([], 0, output, "")):
+                    self.assertEqual(letterbox.helper_version("/fake/letterbox"), expected)
+        with patch("bell_desk.letterbox.subprocess.run", return_value=subprocess.CompletedProcess([], 1, "letterbox 1\n", "")):
+            self.assertIsNone(letterbox.helper_version("/fake/letterbox"))
+        with patch("bell_desk.letterbox.subprocess.run", side_effect=subprocess.TimeoutExpired("letterbox", 10)):
+            self.assertIsNone(letterbox.helper_version("/fake/letterbox"))
+        self.assertLess((0,), letterbox.MIN_VERSION)
+        self.assertGreater((1,), letterbox.MIN_VERSION)
+
+    def test_setup_accepts_whole_versions_and_refuses_old_or_incomplete_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "box")
+            make_bus(root, ["alice"])
+            install = os.path.join(tmp, "agent-letterbox-rex")
+            os.makedirs(os.path.join(install, "bin"))
+            os.makedirs(os.path.join(install, "adapters"))
+            adapter = pathlib.Path(install, "adapters", "rex.sh")
+            adapter.write_text("#!/bin/sh\nexit 0\n")
+            pathlib.Path(root, "env.sh").write_text(f"export LETTERBOX_DOORBELL='{adapter}'\n")
+            helper = pathlib.Path(install, "bin", "letterbox")
+            for version, expected in (("1", 0), ("2", 0), ("0", 2), ("0.4.9", 2), ("1.2", 2)):
+                with self.subTest(version=version):
+                    helper.write_text(f"#!/bin/sh\nprintf '%s\\n' 'letterbox {version}'\n")
+                    helper.chmod(stat.S_IRWXU)
+                    state = os.path.join(tmp, "state-" + version)
+                    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                        actual = cli.main(["--state", state, "setup", "--letterbox-dir", root,
+                                           "--helper", str(helper), "--yes"])
+                    self.assertEqual(actual, expected)
+                    self.assertEqual(bool(State(state).config()), expected == 0)
 
 
 class DeskSetup(unittest.TestCase):
@@ -627,6 +671,63 @@ class EveryPublicEditionTests(unittest.TestCase):
                     self.assertEqual((fields["from"], fields["priority"], fields["re"]),
                                      ("desk", "now", "2026-10-07T120000-alice-info-x-1234abcd"))
                     self.assertTrue(pathlib.Path(path).read_text().rstrip().endswith(f"Hello {edition}."))
+
+
+REX_REPO = os.path.expanduser(os.environ.get("BELL_DESK_TEST_REX_REPO", ""))
+
+
+@unittest.skipUnless(REX_REPO and os.path.isdir(REX_REPO), "set BELL_DESK_TEST_REX_REPO")
+class RexEditionTests(unittest.TestCase):
+    """Real Rex Letterbox helper and adapter; Rex itself is a fake, never a server."""
+
+    def test_setup_and_send_through_rex_adapter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            install = os.path.join(tmp, "agent-letterbox-rex")
+            os.makedirs(install)
+            archive = subprocess.run(["git", "-C", REX_REPO, "archive", "origin/main"], capture_output=True, check=True)
+            subprocess.run(["tar", "-x", "-C", install], input=archive.stdout, check=True)
+            root = os.path.join(tmp, "box")
+            make_bus(root, ["alice"])
+            block = "block:12345678-1234-1234-1234-123456789abc"
+            registry = os.path.join(tmp, "rex-agents.tsv")
+            pathlib.Path(registry).write_text(f"alice\t{block}\tsession:test\t0\n")
+            adapter = os.path.join(install, "adapters", "rex.sh")
+            pathlib.Path(root, "env.sh").write_text(
+                f"export LETTERBOX_DIR='{root}'\nexport LETTERBOX_DOORBELL='{adapter}'\n"
+                f"export LETTERBOX_REX_REGISTRY='{registry}'\n")
+            fake_bin = os.path.join(tmp, "bin")
+            os.makedirs(fake_bin)
+            log = os.path.join(tmp, "rex-calls")
+            fake = pathlib.Path(fake_bin, "rex")
+            fake.write_text("#!/bin/sh\n" + f"printf '%s\\n' \"$*\" >> '{log}'\n" +
+                            "case \"$*\" in\n"
+                            "  *version*) echo 'rex 0.1.0';;\n"
+                            "  *process*) echo '{\"foreground\":{\"name\":\"codex\"}}';;\n"
+                            "  *program_status*) echo '{\"records\":[]}';;\n"
+                            "esac\nexit 0\n")
+            fake.chmod(stat.S_IRWXU)
+            state = os.path.join(tmp, "state")
+            helper_path = os.path.join(install, "bin", "letterbox")
+            # The adapter searches HOME for the Mac server before PATH. A scratch
+            # HOME and fake rex prevent contact with the installed Rex server.
+            with patch.dict(os.environ, {"HOME": tmp}):
+                self.assertEqual(cli.main(["--state", state, "setup", "--letterbox-dir", root,
+                                           "--helper", helper_path, "--yes"]), 0)
+                config = State(state).config()
+                self.assertEqual(letterbox.helper_version(helper_path), (1,))
+                self.assertEqual(config["doorbell"]["LETTERBOX_REX_REGISTRY"], registry)
+                helper = PinnedHelper(config["helper"], config["helper_sha256"], bus_dir=config["bus"],
+                                      env_path=f"{fake_bin}:{ISOLATED_PATH}", kind="letterbox",
+                                      doorbell=config["doorbell"], doorbell_sha256=config["doorbell_sha256"])
+                result = helper.send("alice", "Hello Rex.")
+            self.assertEqual(result["status"], "sent", result)
+            self.assertEqual(result["ring"]["outcome"], "submitted", result)
+            path = pathlib.Path(root, "alice", "inbox", result["id"] + ".md")
+            self.assertTrue(path.read_text().rstrip().endswith("Hello Rex."))
+            calls = pathlib.Path(log).read_text().splitlines()
+            self.assertTrue(all("--autostart=false" in call for call in calls), calls)
+            self.assertTrue(any(" send -b " in f" {call} " for call in calls), calls)
+            self.assertTrue(any(" send-key -b " in f" {call} " for call in calls), calls)
 
 
 class HTTPServerStartupTests(unittest.TestCase):

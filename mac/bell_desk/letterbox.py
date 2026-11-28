@@ -57,7 +57,7 @@ def roster(root: str) -> list:
 
 ENV_LINE = re.compile(r"^export (LETTERBOX_[A-Z0-9_]+)='([^'\n]*)'$")
 DOORBELL_KEY = re.compile(r"^LETTERBOX_(DOORBELL|[A-Z]+_REGISTRY|[A-Z]+_PATTERNS|[A-Z]+_SUBMIT)$")
-VERSION_LINE = re.compile(r"^letterbox (\d+)\.(\d+)\.(\d+)\s*$")
+VERSION_LINE = re.compile(r"^letterbox (\d+)(?:\.(\d+)\.(\d+))?\s*$")
 EDITION_DIR = re.compile(r"^agent-letterbox-([a-z]+)$")
 MIN_VERSION = (0, 5, 0)
 
@@ -75,18 +75,18 @@ def find_helper(explicit: str = "", env=os.environ):
 
 
 def helper_version(path: str):
-    """(major, minor, patch) from `letterbox --version`, or None."""
+    """Whole-number or (major, minor, patch) version from `letterbox --version`, or None."""
     try:
         done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10,
                               env={"PATH": "/usr/bin:/bin", "HOME": os.path.expanduser("~")})
     except (OSError, subprocess.TimeoutExpired):
         return None
     match = VERSION_LINE.match(done.stdout.strip())
-    return tuple(int(part) for part in match.groups()) if match and done.returncode == 0 else None
+    return tuple(int(part) for part in match.groups() if part is not None) if match and done.returncode == 0 else None
 
 
 def edition(helper: str) -> str:
-    """cmux, tmux, zellij or herdr, from the install directory the helper lives in."""
+    """Edition name from the install directory the helper lives in."""
     match = EDITION_DIR.match(os.path.basename(os.path.dirname(os.path.dirname(helper))))
     return match.group(1) if match else ""
 
