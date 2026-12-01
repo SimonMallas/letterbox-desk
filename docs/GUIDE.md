@@ -14,7 +14,9 @@ The Desk lives behind a bell icon in your Mac's menu bar. A dot on it means you 
 
 - **Open Letterbox Desk**: opens the window, with the unread count beside it.
 - **New letter…** (⌥⌘B from anywhere): opens the window ready to write.
-- Your agents, and whether the Desk's listener is running. If your Letterbox reports team status, it shows here too.
+- **Add agent**: choose another agent already in your Letterbox and add it to the Desk.
+- **Restart Letterbox Desk** and **Quit Letterbox Desk**: close or restart the Desk without a terminal.
+- Your agents, and whether the Desk is running. If your Letterbox reports team status, it shows here too.
 - **iPhone (Letterbox Bell)**: only for the add-on. See [Turning it on](#turning-it-on).
 
 ### Your conversations
@@ -41,6 +43,14 @@ Each agent has one conversation that keeps rolling, like a chat. The Desk opens 
 4. Check **What goes out**, then press **Send** (or ⌘↩).
 
 With more than one agent, each copy ends with one line naming the others, so each agent knows who else you asked.
+
+### Add an agent later
+
+Choose **Add agent** in the bell menu or the sidebar. The Desk lists agents already in your Letterbox that are not yet in the Desk. Choose one to add it immediately. You do not need a terminal or to reopen the Desk, and the existing helper and doorbell pins stay in place.
+
+### Quit or restart
+
+Choose **Quit Letterbox Desk** in the bell menu to stop the Desk. Choose **Restart Letterbox Desk** to close it and start it again with the same setup, without using a terminal.
 
 ### What happened: Sent
 
@@ -84,6 +94,8 @@ To see where things stand, run `mac/.venv/bin/bell-desk attachments status` in t
 | The microphone does nothing | Turn Dictation on in System Settings › Keyboard › Dictation, and check its microphone there. Then press the Desk's microphone again. |
 | "Pictures are not set up yet" | That agent hasn't answered its picture check. Press **Ask … to set up pictures**, or **Send without the picture**. |
 | The bell has gone from the menu bar | The Desk has stopped. In the folder you installed it from, run `mac/.venv/bin/bell-desk service install` to start it again. `mac/.venv/bin/bell-desk service status` tells you whether it is running. |
+| The Desk says the helper or doorbell changed and refuses to send | You updated Letterbox. Run `letterbox desk update`. It shows the program and doorbell the Desk accepted before and the ones on your Mac now, with their full fingerprints, and asks before accepting. With `--yes` it accepts what it shows without asking; either way it checks the files again and accepts nothing if one changed meanwhile. |
+| You want the Desk running without setting up a login item | Run `letterbox desk`. It starts the Desk if it isn't running and tells you if it already is. On cmux it opens in its own pane, which you keep open. |
 
 ## Part two: Letterbox Bell
 

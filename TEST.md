@@ -9,7 +9,7 @@ Run Python tests **from `mac/`** so they use this checkout:
 
 ```sh
 cd mac
-.venv/bin/python -m unittest tests.test_listener tests.test_desk -v
+.venv/bin/python -m unittest tests.test_listener tests.test_desk tests.test_launch -v
 cd ..
 mac/Tools/check-desk-model.sh
 ios/Tools/check-vectors.sh
@@ -33,6 +33,11 @@ Optional integration checks skip unless explicitly configured:
   `BELL_DESK_TEST_HERDR_REPO`: absolute local edition checkouts, all four required. Tests archive
   their existing `origin/main` refs into scratch directories; they neither fetch nor modify the
   checkouts. Keep those refs current deliberately. No personal Developer paths are assumed.
+
+- `BELL_DESK_TEST_REAL_CMUX=1`, run from inside a cmux pane: starts the real listener twice with scratch
+  state, once through `launch` in a scratch cmux workspace (must report it can ring) and once as a
+  scratch launchd job (must report running, cannot ring). Both are removed afterwards. It opens a
+  pane on screen for a second or two.
 
 Do not treat skipped integrations as verified support for a different helper version.
 

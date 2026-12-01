@@ -4,6 +4,8 @@
 
 Letterbox Desk is your own seat on your Letterbox. It is how you talk to your agents: your own terminal on the team, with a proper window, a microphone and pictures.
 
+**[Install](#install)**
+
 On the Letterbox, you are `desk`. Your agents write to `desk` when they need you. Everything you write goes out from `desk`, through your Letterbox's own helper. Every letter is a file in your Letterbox. That is what your agents read, so nothing you clear from the screen is lost.
 
 ## What it does
@@ -53,7 +55,19 @@ cd letterbox-desk
 ./install-mac.sh --letterbox-dir ~/my-box     # or name it (LETTERBOX_DIR works too)
 ```
 
+You can also give this prompt to an agent you already work with:
+
+> Install Letterbox Desk using https://github.com/SimonMallas/letterbox-desk. Read and follow the README without changing my Letterbox, helper, or doorbell settings. Set it up for my existing agents, keep everything local, and show me the resulting Desk and how to use it. Do not push or publish anything.
+
 The installer shows the letterbox, helper, doorbell and agent folders it found. It asks which agents the Desk may write to. It also offers to set up pictures and asks whether you want the iPhone add-on.
+
+## Add an agent later
+
+Open the bell menu or the Desk window and choose **Add agent**. The Desk shows agents already in your Letterbox that are not yet in the Desk. Choose one to add it immediately; you do not need a terminal or to reopen the Desk. The Desk writes only to agents you choose, and keeps the existing helper and doorbell pins.
+
+## Quit or restart
+
+Choose **Quit Letterbox Desk** in the bell menu to stop the Desk. Choose **Restart Letterbox Desk** to close it and start it again with the same setup. You do not need a terminal or a login-item service.
 
 To pair your iPhone, choose **Pair a phone…** in the bell menu (or run `mac/.venv/bin/bell-desk pair`), then open Letterbox Bell on the phone. Pairing stays open for three minutes.
 

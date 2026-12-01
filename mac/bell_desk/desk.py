@@ -9,6 +9,7 @@ import time
 
 from .server import ENVELOPE_ID_RE
 from .watcher import SEAT_RE, TS_RE, TYPE_RE, read_header, read_letter_text
+from . import letterbox
 
 ID_TIME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})(\d{2})-")
 STATUS_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z_-]{0,31}$")
@@ -160,8 +161,36 @@ class DeskBridge:
         self.conversations = Conversations(app, mail)
         self.team = {"ok": False, "checked": 0, "tried": 0, "seats": []}
 
+    def _agent_candidates(self):
+        selected = set(self.app.seats)
+        candidates = [seat for seat in letterbox.roster(self.app.bus_dir) if seat not in selected]
+        self.send({"type": "agent_candidates", "seats": candidates})
+
+    def _add_agent(self, seat):
+        if not isinstance(seat, str) or not SEAT_RE.fullmatch(seat) or seat not in letterbox.roster(self.app.bus_dir):
+            self._result("add_agent", seat if isinstance(seat, str) else "", {"status": "not_sent", "reason": "unknown_seat"})
+            return
+        with self.mail.lock:
+            if seat in self.app.seats:
+                self._result("add_agent", seat, {"status": "sent", "reason": "already_agent"})
+                return
+            def merge(latest):
+                seats = latest.get("seats")
+                if not isinstance(seats, list):
+                    seats = list(self.app.seats)
+                return {**latest, "seats": seats + ([seat] if seat not in seats else [])}
+            self.app.state.update_config(merge)
+            self.app.seats.append(seat)
+            self.mail.seats.append(seat)
+        self._result("add_agent", seat, {"status": "sent", "reason": "added"})
+
     def handle(self, message: dict):
-        if isinstance(message.get("conversation_send"), dict):
+        if message.get("agent_candidates"):
+            self._agent_candidates()
+        elif "add_agent" in message:
+            request = message["add_agent"]
+            self._add_agent(request.get("seat") if isinstance(request, dict) else None)
+        elif isinstance(message.get("conversation_send"), dict):
             draft = message["conversation_send"]
             self._background("conversation", draft.get("agent") or "", lambda: self.conversations.send(draft))
         elif isinstance(message.get("picture_setup"), dict):

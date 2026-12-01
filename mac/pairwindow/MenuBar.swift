@@ -90,6 +90,15 @@ final class MenuBar: NSObject, NSMenuDelegate, NSWindowDelegate {
         write.target = self
         write.isEnabled = !model.seats.isEmpty
         menu.addItem(write)
+        let add = NSMenuItem(title: "Add agent…", action: #selector(addAgent), keyEquivalent: "")
+        add.target = self
+        menu.addItem(add)
+        let restart = NSMenuItem(title: "Restart Letterbox Desk", action: #selector(restartDesk), keyEquivalent: "")
+        restart.target = self
+        menu.addItem(restart)
+        let quit = NSMenuItem(title: "Quit Letterbox Desk", action: #selector(quitDesk), keyEquivalent: "")
+        quit.target = self
+        menu.addItem(quit)
         menu.addItem(.separator())
         let phone = NSMenuItem(title: "iPhone (Letterbox Bell)", action: #selector(togglePhone), keyEquivalent: "")
         phone.target = self
@@ -138,6 +147,10 @@ final class MenuBar: NSObject, NSMenuDelegate, NSWindowDelegate {
                 if mail.inbox != model.inbox { model.inbox = mail.inbox }
                 if mail.sent != model.sent { model.sent = mail.sent }
             }
+        case "agent_candidates":
+            if let candidates = try? decoder.decode(AgentCandidates.self, from: data) {
+                model.receive(candidates)
+            }
         case "letter":
             if let letter = try? decoder.decode(LetterMessage.self, from: data) { model.receive(letter) }
         case "result":
@@ -181,6 +194,12 @@ final class MenuBar: NSObject, NSMenuDelegate, NSWindowDelegate {
     @objc func openInbox() { showDesk(.inbox) }
 
     @objc func openCompose() { model.chooseAgent(nil); showDesk(.compose) }
+
+    @objc func addAgent() { model.beginAddAgent(); showDesk(.compose) }
+
+    @objc func restartDesk() { write(["restart_desk": true]) }
+
+    @objc func quitDesk() { write(["quit_desk": true]) }
 
     @objc func togglePhone() { write(["phone_toggle": true]) }
 

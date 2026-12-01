@@ -29,8 +29,37 @@ struct DeskView: View {
         }
         .frame(minWidth: 780, minHeight: 500)
         .background(Palette.ground)
+        .sheet(isPresented: $model.addingAgent) {AddAgentSheet(model: model)}
         .preferredColorScheme(model.look == "day" ? .light : model.look == "night" ? .dark : nil)
         .ignoresSafeArea()
+    }
+}
+
+struct AddAgentSheet: View {
+    @ObservedObject var model: DeskModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Add agent").font(.system(size: 20, weight: .semibold))
+            Text("Choose someone already in your Letterbox. They will be added to the Desk immediately; you do not need to reopen it.")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if model.agentCandidates.isEmpty {
+                Text("No new agents were found in this Letterbox.").font(.system(size: 12)).foregroundStyle(Palette.muted)
+            } else {
+                ForEach(model.agentCandidates, id: \.self) { seat in
+                    Button {model.chooseNewAgent(seat)} label: {
+                        Text(seat).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Palette.raised))
+                    }.buttonStyle(.plain).disabled(model.addAgentSending)
+                }
+            }
+            if model.addAgentSending {Text("Adding…").font(.system(size: 11)).foregroundStyle(Palette.muted)}
+            if !model.addAgentError.isEmpty {Text(model.addAgentError).font(.system(size: 11)).foregroundStyle(Palette.warm)}
+            HStack {
+                Spacer()
+                Button("Cancel") {model.addingAgent = false}.buttonStyle(.bordered)
+            }
+        }.padding(24).frame(width: 360).background(Palette.ground)
     }
 }
 

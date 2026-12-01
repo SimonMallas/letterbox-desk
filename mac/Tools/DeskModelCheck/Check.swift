@@ -45,6 +45,19 @@ struct DeskModelCheck {
         model.receive(try snapshot([done]));model.openDesk()
         check(model.agent == "bob" && restored,"opening archived latest activity restores it")
 
+        var addMessages:[[String:Any]]=[]
+        model.write={addMessages.append($0)}
+        model.beginAddAgent()
+        check(addMessages.last?["agent_candidates"] != nil && model.addingAgent,"add agent asks for candidates and opens the picker")
+        model.receive(AgentCandidates(seats:["muse"]))
+        model.chooseNewAgent("muse")
+        check((addMessages.last?["add_agent"] as? [String:String])?["seat"] == "muse","chosen agent is the only addition sent to the listener")
+        model.receive(ResultMessage(kind:"add_agent",ref:"muse",summary:Summary(status:"sent",reason:"added",request_id:nil,results:nil)))
+        check(!model.addingAgent && !model.addAgentSending,"successful add closes the picker")
+        model.beginAddAgent()
+        model.receive(ResultMessage(kind:"add_agent",ref:"mallory",summary:Summary(status:"not_sent",reason:"unknown_seat",request_id:nil,results:nil)))
+        check(model.addAgentError == "unknown_seat" && model.addingAgent,"refused add keeps the picker open with a reason")
+
         var scroll=ChatScrollState()
         _ = scroll.update(ChatPosition(bottom:400,height:400))
         check(scroll.update(ChatPosition(bottom:400,height:300)) && scroll.atBottom,"shrinking viewport keeps bottom pin")

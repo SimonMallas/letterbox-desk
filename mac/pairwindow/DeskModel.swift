@@ -72,6 +72,10 @@ struct Team: Decodable {
     let seats: [TeamSeat]
 }
 
+struct AgentCandidates: Decodable {
+    let seats: [String]
+}
+
 struct MailMessage: Decodable {
     let inbox: [InboxLetter]
     let sent: [SentLetter]
@@ -263,6 +267,10 @@ final class DeskModel: ObservableObject {
         conversationSending = key; conversationResults[key] = nil
         write(["conversation_send": packet])
     }
+    func receive(_ message: AgentCandidates) {
+        agentCandidates = message.seats
+    }
+
     func receive(_ snapshot: ConversationSnapshot) {
         conversations = snapshot.conversations
         if awaitingDeskSelection && section == .inbox && agent == nil && preferredAgent() != nil {openDesk()}
@@ -289,7 +297,25 @@ final class DeskModel: ObservableObject {
     @Published var composeResult: Summary?
     @Published var resending: Set<String> = []
     @Published var resendResults: [String: Summary] = [:]
+    @Published var addingAgent = false
+    @Published var addAgentSending = false
+    @Published var agentCandidates: [String] = []
+    @Published var addAgentError = ""
     var write: ([String: Any]) -> Void = { _ in }
+
+    func beginAddAgent() {
+        addingAgent = true
+        addAgentSending = false
+        addAgentError = ""
+        write(["agent_candidates": true])
+    }
+
+    func chooseNewAgent(_ seat: String) {
+        guard !addAgentSending, agentCandidates.contains(seat) else { return }
+        addAgentSending = true
+        addAgentError = ""
+        write(["add_agent": ["seat": seat]])
+    }
 
     var unread: Int { inbox.filter { !$0.read }.count }
 
@@ -350,6 +376,14 @@ final class DeskModel: ObservableObject {
             if message.summary.status == "sent" {
                 composeText = ""
                 composeTo = []
+            }
+        case "add_agent":
+            addAgentSending = false
+            if message.summary.status == "sent" {
+                addingAgent = false
+                agentCandidates = []
+            } else {
+                addAgentError = message.summary.reason ?? "Could not add that agent."
             }
         case "reply":
             replySending = nil

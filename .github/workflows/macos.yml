@@ -38,7 +38,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -e .
       - name: Mac unit tests
         working-directory: mac
-        run: python -m unittest tests.test_listener tests.test_desk -v
+        run: python -m unittest tests.test_listener tests.test_desk tests.test_launch -v
       - name: Build native Mac bundle
         run: mac/Tools/build-window.sh "$RUNNER_TEMP/Letterbox Desk.app"
       - name: iOS crypto and event checks

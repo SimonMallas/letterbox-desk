@@ -47,7 +47,7 @@ def roster(root: str) -> list:
         return []
     seats = []
     for entry in entries:
-        if entry.name in NOT_AGENTS or not SEAT_RE.match(entry.name) or not entry.is_dir(follow_symlinks=False):
+        if entry.name in NOT_AGENTS or not SEAT_RE.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
             continue
         boxes = [os.path.join(entry.path, sub) for sub in ("inbox", "processed")]
         if all(os.path.isdir(box) and not os.path.islink(box) for box in boxes):
@@ -86,9 +86,18 @@ def helper_version(path: str):
 
 
 def edition(helper: str) -> str:
-    """Edition name from the install directory the helper lives in."""
-    match = EDITION_DIR.match(os.path.basename(os.path.dirname(os.path.dirname(helper))))
-    return match.group(1) if match else ""
+    """Edition name from the install directory the helper lives in, or, when that folder was given another name,
+    from the one edition adapter the install carries."""
+    install = os.path.dirname(os.path.dirname(helper))
+    match = EDITION_DIR.match(os.path.basename(install))
+    if match:
+        return match.group(1)
+    try:
+        adapters = {name[:-3] for name in os.listdir(os.path.join(install, "adapters")) if name.endswith(".sh")}
+    except OSError:
+        return ""
+    adapters.discard("noop")
+    return adapters.pop() if len(adapters) == 1 else ""
 
 
 def doorbell(root: str, helper: str) -> dict:

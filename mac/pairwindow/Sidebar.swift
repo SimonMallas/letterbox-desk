@@ -5,6 +5,7 @@ struct Sidebar: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("LETTERBOX DESK").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.6).foregroundStyle(Palette.muted).padding(.bottom, 14)
             nav("＋ New letter", on: model.section == .compose) {model.chooseAgent(nil)}
+            nav("＋ Add agent", on: false) {model.beginAddAgent()}
             Text("AGENTS").font(.system(size: 9, design: .monospaced)).foregroundStyle(Palette.muted).padding(.top, 14)
             ForEach(model.seats, id: \.self) { seat in
                 let conversation = model.conversations.first {$0.seat == seat}

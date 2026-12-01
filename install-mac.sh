@@ -19,6 +19,12 @@ while [ $# -gt 0 ]; do
 done
 step() { printf '\n▸ %s\n' "$1"; }
 bell() { "$here/mac/.venv/bin/bell-desk" "$@"; }
+# On cmux a login item cannot ring the agents: cmux only lets a process started inside it reach its panes.
+on_cmux() {
+  "$here/mac/.venv/bin/python" -c 'import json, sys
+from bell_desk import letterbox
+sys.exit(letterbox.edition(json.load(open(sys.argv[1])).get("helper", "")) != "cmux")' "$state/config.json" 2>/dev/null
+}
 
 step "Installing Letterbox Desk"
 cd "$here/mac"
@@ -44,6 +50,16 @@ else
   mkdir -p build
   touch build/window-unavailable
   echo "  Mac windows not built; plain pop-ups will be used"
+fi
+
+# `letterbox desk` finds the Desk by this name on the path. A real file of that name is never replaced.
+launcher="$HOME/.local/bin/letterbox-desk"
+if [ -L "$launcher" ] || [ ! -e "$launcher" ]; then
+  mkdir -p "$HOME/.local/bin"
+  ln -sfn "$here/mac/.venv/bin/letterbox-desk" "$launcher"
+  echo "  letterbox desk will start it ($launcher)"
+else
+  echo "  $launcher is not a link, so it was left alone; letterbox desk will not find this install" >&2
 fi
 
 step "Connecting to your letterbox"
@@ -75,6 +91,8 @@ else
   if $foreground; then
     echo "  Run this in a terminal and keep it open:  $here/mac/.venv/bin/bell-desk serve"
     echo "  To pair your iPhone, type pair in that window, then open Letterbox Bell on the phone."
+  elif [ "$rc" -eq 4 ] && on_cmux; then
+    bell launch || echo "  Not started. Start it from a cmux pane with:  letterbox desk"
   elif [ "$rc" -eq 5 ]; then
     read -r -p "  Replace it, so this install starts at login instead? The other one stops. [y/N] " answer || answer=""
     case "${answer:-n}" in
@@ -82,7 +100,7 @@ else
       *) echo "  Left as it is. To switch later, run:  $here/mac/.venv/bin/bell-desk service install" ;;
     esac
   else
-    read -r -p "  Start Letterbox Desk now and every time you log in? [Y/n] " answer || answer=""
+    read -r -p "  Start Letterbox Desk now and every time you log in? [Y/n] " answer || answer=n
     case "${answer:-y}" in
       [Yy]*) if ! bell service install; then echo "  Letterbox Desk did not start. Fix the problem above, then run: $here/mac/.venv/bin/bell-desk service install" >&2; exit 1; fi ;;
       *) echo "  Not started. Start it any time with:  $here/mac/.venv/bin/bell-desk service install" ;;

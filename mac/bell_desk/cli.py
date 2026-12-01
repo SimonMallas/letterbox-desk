@@ -1,4 +1,4 @@
-"""`bell-desk`: run the listener in a terminal pane, pin the helper, list paired phones."""
+"""`bell-desk`: run Letterbox Desk in a terminal pane, pin the helper, list paired phones."""
 
 import argparse
 import json
@@ -6,11 +6,12 @@ import os
 import secrets
 import shlex
 import stat
+import subprocess
 import sys
 import threading
 import time
 
-from . import letterbox, macui, service
+from . import launch, letterbox, macui, service
 from .desk import DeskBridge, DeskMail
 from .phone import PhoneSide
 from .sender import from_config, adopt_saved_pins, HelperConfigurationError, file_sha256
@@ -28,13 +29,34 @@ commands:
   devices           list paired phones
   unpair <device>   remove a phone; it must pair again
   status            helper pin, seats, phone switch
-  quit              stop the listener"""
+  quit              stop Letterbox Desk"""
 
 
 def setup_again() -> str:
     """A setup command that works as typed. The install puts bell-desk in its own folder and not on PATH,
     so the refusal names the running tool, which is that file."""
     return f"Run {shlex.quote(os.path.realpath(sys.argv[0]))} setup"
+
+
+def restart_command() -> list:
+    command = list(sys.argv)
+    if "--wait-for-lock" not in command:
+        command.append("--wait-for-lock")
+    return command
+
+
+def spawn_restart(config=None):
+    """Start the copy that takes over. Under cmux it is opened in a pane by cmux, while this listener is still
+    let in: a copy spawned from here outlives it, is no longer a process cmux started, and its rings are refused."""
+    command = restart_command()
+    if config and letterbox.edition(config.get("helper", "")) == "cmux":
+        problem, _ = launch._start_in_cmux(shlex.join(command), launch.workspace_name(config))
+        if not problem:
+            return
+        print(f"bell-desk: {problem} Restarting outside cmux; it will not be able to ring your agents. "
+              "To fix that, quit it and run: letterbox desk", file=sys.stderr)
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
 
 
 def pin_status(helper) -> str:
@@ -140,6 +162,108 @@ def cmd_setup(args) -> int:
     return 0
 
 
+def describe(path: str, digest: str) -> str:
+    """One file as the person is asked to accept it: where it is, what it says it is, and the digest that would be
+    saved. The digest is the one taken once, never a second reading of the file."""
+    version = letterbox.helper_version(path) if os.path.basename(path) == "letterbox" else None
+    return f"{path}{'  (letterbox ' + '.'.join(map(str, version)) + ')' if version else ''}\n      sha256 {digest}"
+
+
+PIN_KEYS = ("bus", "helper", "helper_kind", "helper_sha256", "doorbell", "doorbell_sha256")
+
+
+def cmd_update(args) -> int:
+    """Accept a Letterbox program or doorbell that changed since setup, after showing exactly what changed.
+    Nothing is downloaded or installed here. The saved pins stay as they are on no, on a refusal and on any failure."""
+    state = State(args.state)
+    config = state.config()
+    root, old_helper = config.get("bus"), config.get("helper")
+    if not root or not old_helper or config.get("helper_kind") != "letterbox":
+        print(f"bell-desk: Letterbox Desk is not set up with a Letterbox program. {setup_again()}", file=sys.stderr)
+        return 2
+    kept, _ = letterbox.find_helper(old_helper)
+    installed, how = letterbox.find_helper("")
+    if kept and installed and kept != installed:
+        # Which one is "the" Letterbox is the person's choice, made at setup; an update never makes it for them.
+        print(f"bell-desk: the Desk is set up to use {kept}, but the Letterbox installed on this Mac is {installed}. "
+              f"Nothing was accepted. To choose one, run setup again with --helper: {setup_again()}", file=sys.stderr)
+        return 2
+    helper = kept or installed
+    if not helper:
+        print(f"bell-desk: {how}. Install Agent Letterbox, then run this again.", file=sys.stderr)
+        return 2
+    version = letterbox.helper_version(helper)
+    if not version or version < letterbox.MIN_VERSION:
+        found = ".".join(map(str, version)) if version else "no version"
+        print(f"bell-desk: {helper} reports {found}; Letterbox Desk needs letterbox 0.5.0 or newer.", file=sys.stderr)
+        return 2
+    door = letterbox.doorbell(root, helper)
+    if not door:
+        print(f"bell-desk: no doorbell settings in {os.path.join(root, 'env.sh')}, so your agents would never be rung."
+              " Run your edition's `letterbox <edition> setup`, then run this again.", file=sys.stderr)
+        return 2
+    try:
+        shown = {"helper": helper, "helper_sha256": file_sha256(helper), "doorbell": door,
+                 "doorbell_sha256": file_sha256(door["LETTERBOX_DOORBELL"])}
+    except OSError as exc:
+        print(f"bell-desk: {exc}", file=sys.stderr)
+        return 1
+    if all(config.get(key) == value for key, value in shown.items()):
+        print("Nothing has changed: Letterbox Desk already accepts this Letterbox program and doorbell.")
+        return 0
+    old_door = (config.get("doorbell") or {}).get("LETTERBOX_DOORBELL", "")
+    print("The Letterbox files the Desk runs to send your letters have changed since you set it up.\n")
+    print(f"  Program accepted now:  {old_helper}\n      sha256 {config.get('helper_sha256') or 'none'}")
+    print(f"  Program on this Mac:   {describe(helper, shown['helper_sha256'])}")
+    print(f"  Doorbell accepted now: {old_door or 'none'}\n      sha256 {config.get('doorbell_sha256') or 'none'}")
+    print(f"  Doorbell on this Mac:  {describe(door['LETTERBOX_DOORBELL'], shown['doorbell_sha256'])}\n")
+    print("Accepting means the Desk will run the files on this Mac, exactly as they are now, each time you send a "
+          "letter. Accept only if you updated Letterbox yourself. Until then the Desk refuses to send.")
+    if not args.yes:
+        if not sys.stdin or not sys.stdin.isatty():
+            print("bell-desk: nobody is here to ask, so nothing was accepted. Run this in a terminal, or pass --yes.",
+                  file=sys.stderr)
+            return 1
+        if input("Accept these files? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing changed.")
+            return 1
+    outcome = []
+
+    def accept(latest):
+        """Under the config lock: only the digests that were shown are saved, only if both files still have them,
+        and only over the setup the person was shown."""
+        try:
+            same = (file_sha256(helper) == shown["helper_sha256"]
+                    and file_sha256(door["LETTERBOX_DOORBELL"]) == shown["doorbell_sha256"])
+        except OSError:
+            same = False
+        if not same:
+            outcome.append("a file changed again after it was shown, so nothing was accepted. Run this again.")
+        elif any(latest.get(key) != config.get(key) for key in PIN_KEYS):
+            outcome.append("the Desk was set up again while this was waiting, so nothing was accepted. Run this again.")
+        return latest if outcome else {**latest, **shown}
+    state.update_config(accept)
+    if outcome:
+        print(f"bell-desk: {outcome[0]}", file=sys.stderr)
+        return 1
+    print(f"Accepted. Helper pinned at sha256 {shown['helper_sha256'][:12]}. A running Desk picks this up in a few seconds.")
+    return 0
+
+
+def cmd_launch(args) -> int:
+    status, message = launch.start(State(args.state),
+                                   [os.path.join(os.path.dirname(sys.executable), "bell-desk"), "--state", args.state, "serve"])
+    print(message, file=sys.stdout if status == 0 else sys.stderr)
+    return status
+
+
+def cmd_health(args) -> int:
+    report = launch.health(args.state)
+    print(json.dumps(report) if args.json else
+          f"listener {report['listener']}; ring {report['ring']}; pin {report['pin']}")
+    return 0
+
+
 def cmd_devices(args) -> int:
     devices = State(args.state).devices()
     if not devices:
@@ -152,16 +276,29 @@ def cmd_devices(args) -> int:
 def cmd_service(args) -> int:
     if args.action == "install":
         state = State(args.state)
+        pid = service.lock_holder_pid(args.state)
+        if pid and not service.login_item_owns_lock(args.state, service.status()):
+            # Asked for before anything is stopped: a Desk someone started by hand is theirs to stop.
+            print(f"Letterbox Desk is already running (pid {pid}), started by hand, so nothing was changed and it "
+                  "does not start at login yet. To switch, quit it first (type quit in its window), then run this again.",
+                  file=sys.stderr)
+            return 1
         ok, message = service.install(service.program(os.path.dirname(sys.executable), args.state), args.state,
                                       phone=phone_enabled(state.config(), state))
         print(message, file=sys.stdout if ok else sys.stderr)
+        if ok and launch.health(args.state)["ring"] == "cannot_ring":
+            print(f"bell-desk: {launch.CANNOT_RING}", file=sys.stderr)
         return 0 if ok else 1
     elif args.action == "update":
         return update_service(args.state)
     elif args.action == "uninstall":
         print(service.uninstall())
     else:
-        print(service.status())
+        status = service.status()
+        pid = service.lock_holder_pid(args.state)
+        if pid and not service.login_item_owns_lock(args.state, status):
+            status = f"running (pid {pid}), started by hand; {status}"
+        print(status)
     return 0
 
 
@@ -411,6 +548,7 @@ def cmd_serve(args) -> int:
         # started alongside it is not restarted every 30 seconds.
         print(f"bell-desk: {exc}; this one is standing down", file=sys.stderr)
         return 0
+    ring = launch.record_ring(state, letterbox.edition(config["helper"]))
     phone_side = PhoneSide(app, args.host, args.port, args.no_bonjour)
     active, error = phone_side.set_enabled(phone)
     if error:
@@ -419,7 +557,7 @@ def cmd_serve(args) -> int:
     switch_lock = threading.Lock()
     hint_marker = state.path("menubar-hint-shown")
     def send_state(notice=""):
-        message = {"type": "state", "seats": seats, "phones": len(state.devices()), "phone": phone_side.active}
+        message = {"type": "state", "seats": app.seats, "phones": len(state.devices()), "phone": phone_side.active}
         if notice:
             message["phone_notice"] = notice
         menubar.send(message)
@@ -458,11 +596,22 @@ def cmd_serve(args) -> int:
             desired = phone_enabled(state.config(), state)
             return None if desired == phone_side.active else switch_locked(desired)
 
+    restart = False
+
     def on_menu(message):
+        nonlocal restart
         if message.get("pair_phone"):
             send_state(switch_phone(True, pair=True))
         elif message.get("phone_toggle"):
             send_state(toggle_phone())
+        elif message.get("quit_desk"):
+            stop.set()
+        elif message.get("restart_desk"):
+            restart = True
+            stop.set()
+        elif "add_agent" in message:
+            bridge.handle(message)
+            send_state()
         else:
             bridge.handle(message)
 
@@ -511,6 +660,7 @@ def cmd_serve(args) -> int:
                 send_state()
             if tick % 150 == 0:
                 bridge.refresh_team()
+                launch.record_ring(state, letterbox.edition(config["helper"]))
 
     claim_pair_requests(state, before=started)  # requests from before this listener started are stale: stays closed
     drop_pair_results(state)
@@ -525,6 +675,8 @@ def cmd_serve(args) -> int:
     print(f"bell-desk {'listening on ' + args.host + ':' + str(args.port) if active else 'Desk only'} · bus {bus}", flush=True)
     print(f"seats: {', '.join(seats)} · {pin_status(helper)}"
           f" · phone {'on' if active else 'off'}", flush=True)
+    if ring == "cannot_ring":
+        print(f"bell-desk: {launch.CANNOT_RING}", file=sys.stderr, flush=True)
     if args.pair and active:
         app.open_pairing()
     try:
@@ -539,6 +691,12 @@ def cmd_serve(args) -> int:
         watcher.stop()
         app.stop()
         menubar.stop()
+    if restart:
+        try:
+            spawn_restart(state.config())
+        except OSError as exc:
+            print(f"bell-desk: could not restart: {exc}", file=sys.stderr)
+            return 1
     return 0
 
 
@@ -546,7 +704,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="bell-desk", description="Letterbox Desk: Mac conversations for Agent Letterbox")
     parser.add_argument("--state", default=os.path.join(HOME, ".bell-desk"), help="state directory")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    serve = sub.add_parser("serve", help="run the listener")
+    serve = sub.add_parser("serve", help="run Letterbox Desk")
     serve.add_argument("--host", default="0.0.0.0")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--bus", help="letterbox root (default: the one chosen at setup)")
@@ -568,8 +726,14 @@ def main(argv=None) -> int:
     setup.add_argument("--helper", default="", help="the letterbox helper (default: ~/.local/bin/letterbox)")
     setup.add_argument("--agents", default="", help="comma-separated agents the Desk may write to (default: ask)")
     setup.add_argument("--yes", action="store_true", help="accept what was found without asking")
-    svc = sub.add_parser("service", help="run the listener as a login item, or stop doing so")
+    svc = sub.add_parser("service", help="run Letterbox Desk as a login item, or stop doing so")
     svc.add_argument("action", choices=["install", "update", "uninstall", "status"])
+    sub.add_parser("launch", help="start Letterbox Desk if it is not already running")
+    update = sub.add_parser("update", help="accept a Letterbox program or doorbell that changed since setup")
+    update.add_argument("--yes", action="store_true", help="accept the files as shown, without asking; they are checked again and "
+                                                          "nothing is accepted if either changed meanwhile")
+    health = sub.add_parser("health", help="say whether the listener is running, can ring, and accepts its helper")
+    health.add_argument("--json", action="store_true")
     attachment_cmd = sub.add_parser("attachments", help="configure picture storage and verify seat read access")
     attachment_cmd.add_argument("action", choices=["setup", "configure", "verify", "accept", "status"])
     attachment_cmd.add_argument("value", nargs="?", default="")
@@ -584,7 +748,7 @@ def main(argv=None) -> int:
             print(f"bell-desk: {exc}", file=sys.stderr)
             return 1
     return {"serve": cmd_serve, "pin": cmd_pin, "devices": cmd_devices, "phone": cmd_phone, "pair": cmd_pair, "service": cmd_service,
-            "setup": cmd_setup}[args.cmd](args)
+            "setup": cmd_setup, "launch": cmd_launch, "update": cmd_update, "health": cmd_health}[args.cmd](args)
 
 
 if __name__ == "__main__":

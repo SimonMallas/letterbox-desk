@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import os
 import pathlib
@@ -364,6 +365,77 @@ class BridgeTests(DeskSetup):
         mail = [m for m in self.sent if m["type"] == "mail"][-1]
         self.assertEqual(mail["sent"][0]["text"], "Hello from the window.")
 
+    def test_add_agent_lists_only_new_roster_seats(self):
+        from tests.test_listener import make_bus
+        make_bus(self.bus, ["muse"])
+        self.bridge.handle({"agent_candidates": True})
+        self.assertEqual(self.sent[-1], {"type": "agent_candidates", "seats": ["muse"]})
+
+    def test_add_agent_saves_only_the_chosen_seat_and_preserves_pins(self):
+        from tests.test_listener import make_bus
+        make_bus(self.bus, ["muse"])
+        self.state.save_config({"bus": self.bus, "seats": ["alice", "bob"], "helper": "pinned-helper",
+                                "helper_sha256": "abc", "doorbell": "pinned-doorbell", "doorbell_sha256": "def"})
+        self.bridge.handle({"add_agent": {"seat": "muse"}})
+        self.assertEqual(self.sent[-1]["summary"], {"status": "sent", "reason": "added"})
+        self.assertEqual(self.app.seats, ["alice", "bob", "muse"])
+        self.assertEqual(self.mail.seats, ["alice", "bob", "muse"])
+        config = self.state.config()
+        self.assertEqual(config["seats"], ["alice", "bob", "muse"])
+        self.assertEqual((config["helper"], config["helper_sha256"], config["doorbell"], config["doorbell_sha256"]),
+                         ("pinned-helper", "abc", "pinned-doorbell", "def"))
+        self.assertEqual(self.helper_calls(), 0)
+
+    def test_add_agent_is_idempotent_and_refuses_an_unknown_seat(self):
+        self.bridge.handle({"add_agent": {"seat": "bob"}})
+        self.assertEqual(self.sent[-1]["summary"], {"status": "sent", "reason": "already_agent"})
+        self.assertEqual(self.app.seats, ["alice", "bob"])
+        self.bridge.handle({"add_agent": {"seat": "mallory"}})
+        self.assertEqual(self.sent[-1]["summary"], {"status": "not_sent", "reason": "unknown_seat"})
+        self.assertEqual(self.app.seats, ["alice", "bob"])
+        self.bridge.handle({"add_agent": "not-a-dict"})
+        self.assertEqual(self.sent[-1]["summary"], {"status": "not_sent", "reason": "unknown_seat"})
+        self.assertNotIn("seats", self.state.config())
+        self.assertEqual(self.helper_calls(), 0)
+
+    def test_restart_command_reuses_argv_and_waits_for_the_old_lock(self):
+        original = ["bell-desk", "--state", "/tmp/state", "serve"]
+        with patch.object(sys, "argv", original):
+            self.assertEqual(cli.restart_command(), original + ["--wait-for-lock"])
+            self.assertEqual(original, ["bell-desk", "--state", "/tmp/state", "serve"])
+            with patch("bell_desk.cli.subprocess.Popen") as popen:
+                cli.spawn_restart()
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0], original + ["--wait-for-lock"])
+        self.assertTrue(kwargs["start_new_session"] and kwargs["close_fds"])
+
+    def test_restart_under_cmux_comes_back_in_a_pane(self):
+        """A copy spawned from the listener outlives it and is no longer a process cmux started, so cmux refuses
+        its rings. Under cmux the restart asks cmux for a pane instead, while this listener is still let in."""
+        original = ["/x/bell-desk", "--state", "/tmp/a state", "serve"]
+        config = {"helper": "/opt/agent-letterbox-cmux/bin/letterbox", "cmux_workspace": "my relays"}
+        with patch.object(sys, "argv", original), patch("bell_desk.cli.subprocess.Popen") as popen, \
+                patch.object(cli.launch, "_start_in_cmux", return_value=("", "")) as pane:
+            cli.spawn_restart(config)
+        pane.assert_called_once_with("/x/bell-desk --state '/tmp/a state' serve --wait-for-lock", "my relays")
+        popen.assert_not_called()
+
+    def test_restart_falls_back_when_cmux_gives_no_pane_and_other_editions_are_unchanged(self):
+        original = ["/x/bell-desk", "serve"]
+        cmux = {"helper": "/opt/agent-letterbox-cmux/bin/letterbox"}
+        with patch.object(sys, "argv", original), patch("bell_desk.cli.subprocess.Popen") as popen, \
+                patch.object(cli.launch, "_start_in_cmux", return_value=("cmux could not open a pane", "")) as pane, \
+                patch("sys.stderr", new_callable=io.StringIO) as err:
+            cli.spawn_restart(cmux)
+        pane.assert_called_once_with("/x/bell-desk serve --wait-for-lock", cli.launch.WORKSPACE)
+        self.assertEqual(popen.call_args.args[0], original + ["--wait-for-lock"])
+        self.assertIn("will not be able to ring", err.getvalue())
+        with patch.object(sys, "argv", original), patch("bell_desk.cli.subprocess.Popen") as popen, \
+                patch.object(cli.launch, "_start_in_cmux") as pane:
+            cli.spawn_restart({"helper": "/opt/agent-letterbox-tmux/bin/letterbox"})
+        pane.assert_not_called()
+        popen.assert_called_once()
+
 
 class TeamTests(unittest.TestCase):
     def test_only_queue_counts_and_a_status_from_today_are_kept(self):
@@ -436,6 +508,8 @@ class FindLetterboxTests(unittest.TestCase):
         os.makedirs(os.path.join(self.box, "sneaky", "processed"))
         os.symlink(os.path.join(self.box, "alice", "inbox"), os.path.join(self.box, "sneaky", "inbox"))
         pathlib.Path(self.box, "notes.md").write_text("x")
+        os.makedirs(os.path.join(self.box, "eve\n", "inbox"))
+        os.makedirs(os.path.join(self.box, "eve\n", "processed"))
         self.assertEqual(roster(self.box), ["alice", "bob", "carol"])
 
 
@@ -702,7 +776,7 @@ class RexEditionTests(unittest.TestCase):
             fake.write_text("#!/bin/sh\n" + f"printf '%s\\n' \"$*\" >> '{log}'\n" +
                             "case \"$*\" in\n"
                             "  *version*) echo 'rex 0.1.0';;\n"
-                            "  *process*) echo '{\"foreground\":{\"name\":\"codex\"}}';;\n"
+                            "  *process*) echo '{\"foreground\":{\"name\":\"helper\"}}';;\n"
                             "  *program_status*) echo '{\"records\":[]}';;\n"
                             "esac\nexit 0\n")
             fake.chmod(stat.S_IRWXU)
