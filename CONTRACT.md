@@ -14,11 +14,11 @@ editions link to it from their own docs. Until then it is the Desk's record of w
 
 | Edition | Version tested | How |
 |---|---|---|
-| cmux | 0.7.0 | `EveryPublicEditionTests`: setup and a desk send that runs the doorbell, on a scratch letterbox, from each edition's published main |
-| tmux | 0.7.0 | same |
-| Zellij | 0.7.0 | same |
-| Herdr | 0.7.0 | same |
-| Rex | 1 | `RexEditionTests`: setup and a desk send through the real Rex edition helper and adapter, with a fake Rex executable and scratch letterbox |
+| cmux | 0.7.5 | `EveryPublicEditionTests`: setup and a desk send that runs the doorbell, on a scratch letterbox, from each edition's published main |
+| tmux | 0.7.5 | same |
+| Zellij | 0.7.5 | same |
+| Herdr | 0.7.5 | same |
+| Rex | 3 | `RexEditionTests`: setup and a desk send through the real Rex edition helper and adapter, with a fake Rex executable and scratch letterbox |
 
 Support and the setup check are two different things. Setup accepts any helper that reports
 0.5.0 or newer (including Rex whole-number versions such as 1 and 2), and refuses an older

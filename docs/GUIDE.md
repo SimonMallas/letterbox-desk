@@ -39,7 +39,7 @@ Each agent has one conversation that keeps rolling, like a chat. The Desk opens 
 
 1. Press **＋ New letter** in the sidebar (or ⌥⌘B).
 2. Pick one or more agents.
-3. Write your letter (up to 2,000 characters), or press the microphone and speak it.
+3. Write your letter (up to 10,000 characters), or press the microphone and speak it.
 4. Check **What goes out**, then press **Send** (or ⌘↩).
 
 With more than one agent, each copy ends with one line naming the others, so each agent knows who else you asked.

@@ -21,6 +21,8 @@ struct DeskModelCheck {
         }
         var checks = 0
         func check(_ value:Bool,_ name:String) {if !value {FileHandle.standardError.write(Data("FAIL \(name)\n".utf8));exit(1)};checks += 1;print("OK \(name)");fflush(stdout)}
+        check(Words.textLength(String(repeating:"😀", count: 10_000)) == Words.maxText,"emoji limit counts code points")
+        check(Words.textLength(String(repeating:"e\u{301}", count: 10_000)) == Words.maxText,"length uses normalized text")
         let model=DeskModel();model.seats=["alice","bob","carol"]
         var readBeforeOpen=false
         model.write={_ in readBeforeOpen=true}

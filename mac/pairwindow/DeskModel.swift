@@ -93,13 +93,18 @@ struct ResultMessage: Decodable {
 }
 
 enum Words {
-    static let maxText = 2000
+    static let maxText = 10_000
+    static var formattedMaxText: String { maxText.formatted(.number.grouping(.automatic)) }
+    static func textLength(_ text: String) -> Int {
+        text.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+    }
 
     static func reason(_ code: String?) -> String {
         switch code ?? "" {
         case "picture_access", "pictures_not_configured": return "Pictures are not set up yet: remove the picture to send the text"
         case "text_empty": return "there was nothing to send"
-        case "text_too_long": return "it is longer than 2,000 characters"
+        case "text_too_long": return "it is longer than \(formattedMaxText) characters"
         case "text_control_chars": return "it contains hidden control characters"
         case "unknown_seat": return "that agent isn\u{2019}t one of yours"
         case "inbox_missing": return "an agent\u{2019}s inbox is missing"
@@ -248,7 +253,7 @@ final class DeskModel: ObservableObject {
     }
     var canSendWithoutPicture: Bool {
         guard conversationSending == nil, draft.picture != nil, !draft.recipients.isEmpty,
-              !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, draft.text.count <= Words.maxText,
+              !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, Words.textLength(draft.text) <= Words.maxText,
               let summary = conversationResults[draftKey], summary.status == "not_sent", summary.request_id == nil,
               ["picture_access", "pictures_not_configured"].contains(summary.reason ?? "") else {return false}
         return (summary.results ?? []).allSatisfy {$0.status == "not_attempted"}

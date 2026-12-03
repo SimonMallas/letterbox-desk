@@ -158,7 +158,7 @@ Body: `{"request_id":"<uuid v4, lowercase>","to":["<seat>", …],"text":"<string
 be a single seat as a string.
 
 The Mac checks: every seat in `to` is one of the allowlisted seats, appears once, and has an
-inbox; `text` after trimming is 1–2000 characters with no control characters except newline
+inbox; `text` after normalization and trimming is 1–10,000 Unicode code points with no control characters except newline
 and tab; `request_id` is a UUID. Then, one seat at a time, it runs the pinned helper once per
 seat: `LETTERBOX_AGENT=desk LETTERBOX_DIR=<root> letterbox send <seat> info desk-dictation --now`, text on stdin. With more
 than one seat, each copy ends with `Also addressed to: carol, frank (intended recipients; delivery

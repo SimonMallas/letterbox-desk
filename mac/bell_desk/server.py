@@ -29,8 +29,10 @@ TOKEN_RE = re.compile(r"^[0-9a-f]{8}$")
 # The Letterbox SPEC allows ids of 1-243 characters; the watcher uses the same rule, so nothing rings unseen.
 ENVELOPE_ID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._:-]{0,242}$")
 BIDI_CONTROLS = set("‪‫‬‭‮⁦⁧⁨⁩")
-MAX_BODY = 16 * 1024
-MAX_TEXT = 2000
+MAX_TEXT = 10_000
+# JSON may escape a non-BMP character as a 12-byte surrogate pair. Leave
+# room beyond that worst case for the request fields and their values.
+MAX_BODY = 160 * 1024
 CLOCK_SKEW = 120
 NONCE_TTL = 600
 PAIR_OPEN = 180       # how long "Pair a phone…" keeps pairing open

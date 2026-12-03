@@ -903,7 +903,7 @@ class ServerTests(unittest.TestCase):
             (self.dictate(to="../bob"), "unknown_seat"),
             (self.dictate(to="frank"), "inbox_missing"),
             (self.dictate(text="   "), "text_empty"),
-            (self.dictate(text="x" * 2001), "text_too_long"),
+            (self.dictate(text="x" * 10001), "text_too_long"),
             (self.dictate(text="hi\x1b[2Jthere"), "text_control_chars"),
             (self.dictate(text="abc‮evil"), "text_control_chars"),
             (self.dictate(request_id="not-a-uuid"), "bad_request_id"),
@@ -911,6 +911,34 @@ class ServerTests(unittest.TestCase):
         for (status, reply), reason in cases:
             self.assertEqual((status, reply["reason"]), (400, reason))
         self.assertEqual(self.helper_calls(), 0)
+
+    def test_dictation_length_boundary_and_escaped_unicode_body(self):
+        self.app.open_pairing()
+        self.pair()
+        # A previous phone version may still send up to 2,000 characters.
+        for text in ("x" * 2000, "x" * 10000, "😀" * 10000):
+            with self.subTest(length=len(text), character=text[0]):
+                body = json.dumps({"request_id": str(uuid.uuid4()), "to": "bob", "text": text}).encode()
+                if text[0] == "😀":
+                    self.assertGreater(len(body), 16 * 1024)
+                    self.assertLessEqual(len(body), server.MAX_BODY)
+                status, result = self.client.request("POST", "/v1/dictation", body)
+                self.assertEqual((status, result["status"]), (200, "sent"))
+        self.assertEqual(self.helper_calls(), 3)
+        status, result = self.dictate(text="😀" * 10001)
+        self.assertEqual((status, result["reason"]), (400, "text_too_long"))
+        self.assertEqual(self.helper_calls(), 3)
+
+    def test_dictation_normalizes_decomposed_text_before_length_check(self):
+        self.app.open_pairing()
+        self.pair()
+        status, result = self.dictate(text="e\u0301" * 10000)
+        self.assertEqual((status, result["status"]), (200, "sent"))
+        sent = next(pathlib.Path(self.calls).glob("stdin.*")).read_text()
+        self.assertEqual(sent, "é" * 10000)
+        status, result = self.dictate(text="e\u0301" * 10001)
+        self.assertEqual((status, result["reason"]), (400, "text_too_long"))
+        self.assertEqual(self.helper_calls(), 1)
 
     def test_authentication_failures(self):
         self.app.open_pairing()
@@ -997,7 +1025,7 @@ class ServerTests(unittest.TestCase):
 
     def test_unknown_routes_and_oversized_bodies(self):
         self.assertEqual(self.client.request("GET", "/v1/nope", sign=False)[0], 404)
-        self.assertEqual(self.client.request("POST", "/v1/pair", b"x" * (17 * 1024), sign=False)[0], 413)
+        self.assertEqual(self.client.request("POST", "/v1/pair", b"x" * (server.MAX_BODY + 1), sign=False)[0], 413)
 
 
 if __name__ == "__main__":

@@ -788,7 +788,7 @@ class RexEditionTests(unittest.TestCase):
                 self.assertEqual(cli.main(["--state", state, "setup", "--letterbox-dir", root,
                                            "--helper", helper_path, "--yes"]), 0)
                 config = State(state).config()
-                self.assertEqual(letterbox.helper_version(helper_path), (1,))
+                self.assertEqual(letterbox.helper_version(helper_path), (3,))
                 self.assertEqual(config["doorbell"]["LETTERBOX_REX_REGISTRY"], registry)
                 helper = PinnedHelper(config["helper"], config["helper_sha256"], bus_dir=config["bus"],
                                       env_path=f"{fake_bin}:{ISOLATED_PATH}", kind="letterbox",
@@ -1562,6 +1562,16 @@ class ConversationTests(DeskSetup):
         super().setUp()
         self.view = self.bridge.conversations
 
+    def test_long_send_survives_receipt_and_sent_list(self):
+        text = '😀' * 10000
+        result = self.view.send({'to': ['bob'], 'text': text})
+        self.assertEqual(result['status'], 'sent')
+        self.assertEqual(result['results'][0]['text'], text)
+        self.assertEqual(self.state.request_result(result['request_id'])['results'][0]['text'], text)
+        self.assertEqual(self.state.sent_letters()[0]['results'][0]['text'], text)
+        refused = self.view.send({'to': ['bob'], 'text': text + 'x'})
+        self.assertEqual(refused['reason'], 'text_too_long')
+
     def test_join_includes_phone_and_mac(self):
         self.to_desk('2026-10-07T090000-bob-info-one')
         self.app.dictation(json.dumps({'request_id':str(uuid.uuid4()),'to':['bob'],'text':'Phone'}).encode())
@@ -1696,7 +1706,7 @@ class ConversationTests(DeskSetup):
         probe=root/'probe-fixture';probe.write_bytes(b'probe');digest=hashlib.sha256(b'probe').hexdigest()
         self.state.save_config({'attachments':{'dir':str(root.resolve()),'readers':{'alice':digest},'probes':{'alice':{'name':probe.name,'sha256':digest}}}})
         picture={'data':base64.b64encode(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')).decode()}
-        result=self.view.send({'to':['alice','bob'],'text':'x'*2000,'picture':picture})
+        result=self.view.send({'to':['alice','bob'],'text':'x'*10000,'picture':picture})
         self.assertEqual(result['status'],'partial')
         self.assertEqual([r['status'] for r in result['results']],['published','not_attempted'])
         self.assertEqual(result['results'][1]['reason'],'picture_access')

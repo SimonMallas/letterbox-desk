@@ -65,6 +65,12 @@ The installer shows the letterbox, helper, doorbell and agent folders it found. 
 
 Open the bell menu or the Desk window and choose **Add agent**. The Desk shows agents already in your Letterbox that are not yet in the Desk. Choose one to add it immediately; you do not need a terminal or to reopen the Desk. The Desk writes only to agents you choose, and keeps the existing helper and doorbell pins.
 
+## What's new
+
+- Messages can be up to 10,000 characters, up from 2,000.
+- The Mac window, listener and phone source count characters the same way.
+- The iPhone app from the App Store keeps its 2,000-character limit until its next update. The app source in this repository is already at 10,000.
+
 ## Quit or restart
 
 Choose **Quit Letterbox Desk** in the bell menu to stop the Desk. Choose **Restart Letterbox Desk** to close it and start it again with the same setup. You do not need a terminal or a login-item service.

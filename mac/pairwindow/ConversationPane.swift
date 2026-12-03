@@ -169,11 +169,11 @@ struct ConversationPane: View {
                 }
                 Spacer()
                 if model.agent != nil {Button("Done — keep files") {model.doneConversation()}.buttonStyle(.bordered)}
-                Text("\(model.draft.text.count)/2,000").font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.muted)
+                Text("\(Words.textLength(model.draft.text))/\(Words.formattedMaxText)").font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.muted)
                 Button(model.conversationSending == nil ? "Send" : "Sending…") {model.sendConversation()}
                     .buttonStyle(FillButton(primary: true)).frame(width: 120)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(model.conversationSending != nil || model.draft.recipients.isEmpty || model.draft.text.count > 2000 || (model.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.draft.picture == nil))
+                    .disabled(model.conversationSending != nil || model.draft.recipients.isEmpty || Words.textLength(model.draft.text) > Words.maxText || (model.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.draft.picture == nil))
             }
         }.padding(.horizontal, 24).padding(.bottom, 20).foregroundStyle(Palette.ink)
             .overlay(alignment: .topTrailing) {

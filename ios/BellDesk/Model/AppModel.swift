@@ -740,11 +740,12 @@ final class AppModel: ObservableObject {
 
     // MARK: Review
 
-    static let maxLetterLength = 2000
+    static let maxLetterLength = 10_000
 
     /// Length as the Mac counts it: Unicode code points after trimming.
     var letterLength: Int {
-        transcript.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+        transcript.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
     }
 
     var canSend: Bool { (1...Self.maxLetterLength).contains(letterLength) }
