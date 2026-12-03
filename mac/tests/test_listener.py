@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import secrets
+import socket
 import stat
 import sys
 import tempfile
@@ -1025,7 +1026,39 @@ class ServerTests(unittest.TestCase):
 
     def test_unknown_routes_and_oversized_bodies(self):
         self.assertEqual(self.client.request("GET", "/v1/nope", sign=False)[0], 404)
-        self.assertEqual(self.client.request("POST", "/v1/pair", b"x" * (server.MAX_BODY + 1), sign=False)[0], 413)
+
+    def test_oversized_body_refused_before_read_or_dispatch(self):
+        handler = server.Handler.__new__(server.Handler)
+        handler.headers = {"Content-Length": str(server.MAX_BODY + 1)}
+        class NeverRead:
+            def read(self, *args):
+                raise AssertionError("oversized body must not be read")
+        handler.rfile = NeverRead()
+        self.assertIsNone(handler._body())
+
+        # Send only headers: a 413 proves the listener did not wait for the
+        # promised body. A small socket buffer makes this independent of how
+        # much a client could otherwise write before the server closes.
+        with patch.object(server.Handler, '_pair') as pair, \
+             patch.object(self.app, 'authenticate') as authenticate, \
+             patch.object(self.app, 'dictation') as dictation:
+            for path in ('/v1/pair', '/v1/dictation'):
+                conn = http.client.HTTPConnection('127.0.0.1', self.client.port, timeout=5)
+                try:
+                    conn.connect()
+                    conn.sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+                    conn.putrequest('POST', path)
+                    conn.putheader('Content-Length', str(server.MAX_BODY + 1))
+                    conn.endheaders()
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 413)
+                    self.assertEqual(json.loads(response.read()), {'error': 'too_large'})
+                finally:
+                    conn.close()
+            pair.assert_not_called()
+            authenticate.assert_not_called()
+            dictation.assert_not_called()
+        self.assertEqual(self.helper_calls(), 0)
 
 
 if __name__ == "__main__":
